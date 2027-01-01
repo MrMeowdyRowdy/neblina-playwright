@@ -40,7 +40,6 @@ test.describe('cart basics', () => {
 
   for (const [locale, wrong, right] of [['es', '1 productos', '1 producto'], ['en', '1 items', '1 item']] as const) {
     test(`${locale}: one unit reads "${right}", not "${wrong}" @regression`, async ({ page }) => {
-      test.fixme(true, 'Finding: the order bar always uses the plural ("{n} productos" / "{n} items"). See docs/findings.md #2.');
       const m = new MenuPage(page, locale);
       await m.goto();
       await m.addItem('espresso');
@@ -61,7 +60,11 @@ test.describe('cart basics', () => {
   });
 
   test('total is exact for a mixed cart of every available item @regression', async ({ page }) => {
-    test.slow(); // dozens of clicks in one test; WebKit on CI runners needs >30 s
+    // This test is about arithmetic. With motion on, each category slides in as it scrolls into view and every first
+    // click waits for it to stop (about 1.5 s in WebKit), which pushed these ~46 clicks past the timeout on slow CI
+    // nights. The other cart tests keep motion on, so clicking moving dishes stays covered.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    test.slow(); // about 20 s in WebKit on a CI runner; slow nights need the headroom
     const m = new MenuPage(page);
     await m.goto();
     let expected = 0;

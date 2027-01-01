@@ -13,80 +13,152 @@ on:
         description: Test a deployed site instead of building smb-sites (e.g. https://neblina.example.com)
         type: string
         default: ''
+      site_ref:
+        description: smb-sites branch, tag or commit to build and test
+        type: string
+        default: ''
 
 permissions:
   contents: read
 
+concurrency:
+  group: playwright-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  test:
+  # Build the site once; every browser tests the same files.
+  site:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      CI: 'true'
-      NEBLINA_APP: smb-sites/apps/restaurant
-      BASE_URL: ${{ inputs.base_url }}
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Check out the site under test
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: MrMeowdyRowdy/smb-sites
+          ref: ${{ inputs.site_ref }}
           path: smb-sites
-      - uses: actions/setup-node@v4
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
           cache-dependency-path: |
             package-lock.json
             smb-sites/package-lock.json
+      - name: Typecheck the suite
+        run: npm ci --no-audit --no-fund && npx tsc --noEmit
       - name: Build Neblina (static export to apps/restaurant/out)
         if: ${{ inputs.base_url == '' }}
         working-directory: smb-sites
         run: |
-          npm ci
+          npm ci --no-audit --no-fund
           npm run build -w apps/restaurant
-      - run: npm ci
-      - run: npx tsc --noEmit
-      - run: npx playwright install --with-deps chromium webkit
-      - name: Run the suite (Chromium desktop, Pixel 7, iPhone 14 WebKit)
-        run: npx playwright test
-      - name: Upload HTML report
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site
+          path: |
+            smb-sites/apps/restaurant/content
+            smb-sites/apps/restaurant/out
+          if-no-files-found: error
+          retention-days: 1
+
+  test:
+    needs: site
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Browsers and their system libraries come with the image. Installing them with apt took 26 s on a good night and 16 min on a bad one.
+    # Keep the tag equal to @playwright/test in package.json; Playwright refuses to start when they differ.
+    container: mcr.microsoft.com/playwright:v1.63.0-noble
+    strategy:
+      fail-fast: false
+      matrix:
+        # Every test runs once per profile; shards only split a profile's 100 tests over more machines. WebKit is the slowest, so it gets three.
+        include:
+          - { project: desktop-chromium, shard: 1/2, id: desktop-1 }
+          - { project: desktop-chromium, shard: 2/2, id: desktop-2 }
+          - { project: mobile-chrome, shard: 1/2, id: android-1 }
+          - { project: mobile-chrome, shard: 2/2, id: android-2 }
+          - { project: mobile-safari, shard: 1/3, id: iphone-1 }
+          - { project: mobile-safari, shard: 2/3, id: iphone-2 }
+          - { project: mobile-safari, shard: 3/3, id: iphone-3 }
+    env:
+      HOME: /root # the image's browsers expect root's home; the runner points HOME elsewhere
+      NEBLINA_APP: site
+      BASE_URL: ${{ inputs.base_url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: site
+          path: site
+      - run: npm ci --no-audit --no-fund
+      - name: Run the suite (${{ matrix.project }} ${{ matrix.shard }})
+        run: npx playwright test --project=${{ matrix.project }} --shard=${{ matrix.shard }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        with:
+          name: blob-${{ matrix.id }}
+          path: blob-report
+          if-no-files-found: error
+          retention-days: 1
+
+  # One HTML report for the three browsers, with traces and screenshots of any failure inside it.
+  report:
+    needs: test
+    if: ${{ !cancelled() && needs.test.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: blob-*
+          path: blobs
+          merge-multiple: true
+      - run: npx playwright merge-reports --reporter=html blobs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-report
           path: playwright-report
           if-no-files-found: error
-      - name: Upload traces and screenshots of failures
-        if: ${{ failure() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: test-results
-          path: test-results
-          if-no-files-found: ignore
+          retention-days: 14
 
   deploy:
-    needs: test
+    needs: report
     # publish the report even when tests fail, on the default branch only
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+    if: ${{ !cancelled() && needs.report.result == 'success' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       pages: write
       id-token: write
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.retry.outputs.page_url }}
     concurrency:
       group: pages
       cancel-in-progress: false
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: playwright-report
           path: site
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: site
+      # GitHub sometimes cannot find the artifact uploaded a second earlier. One retry; a second failure is real and fails the run.
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        continue-on-error: true
+      - if: steps.deployment.outcome == 'failure'
+        run: sleep 30
+      - id: retry
+        if: steps.deployment.outcome == 'failure'
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

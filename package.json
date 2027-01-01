@@ -5,7 +5,7 @@
   "description": "Playwright + TypeScript end-to-end suite for the Neblina demo caf\u00e9 site",
   "license": "MIT",
   "engines": {
-    "node": ">=20.19"
+    "node": ">=22.13"
   },
   "scripts": {
     "test": "playwright test",

@@ -19,7 +19,7 @@ End-to-end tests for [Neblina](https://github.com/MrMeowdyRowdy/smb-sites/tree/m
 | Health and links | `links-and-health.spec.ts` | 17 | no console errors, failed requests or third-party requests on load; no horizontal scroll; every internal link returns 200 and every `#fragment` has a target; external `_blank` links carry `noopener` |
 | Accessibility | `a11y.spec.ts` | 15 | axe (WCAG 2.1 AA) on 8 pages, plus states: cart filled, order dialog open, home open and closed; keyboard: skip link, Enter on a focused add button |
 
-Two tests are `test.fixme` because they document a real defect in the app (see [docs/findings.md](docs/findings.md)).
+Defects the suite found in the app, fixed and open, are in [docs/findings.md](docs/findings.md). An open one is a `test.fixme` with a reason; there are none now.
 
 ## Design choices and why
 
@@ -29,13 +29,13 @@ Two tests are `test.fixme` because they document a real defect in the app (see [
 - **Deeper than the app's own smoke tests.** Neblina ships 22 end-to-end checks of its own; this suite does not repeat them but goes into the cart arithmetic, the message format, time logic, edge data and mobile.
 - **Three profiles, WebKit included.** Mobile layouts and Safari are where static sites break; the same specs run on all three.
 - **No pixel snapshots.** Screenshot baselines depend on OS and font rendering and flake between a laptop and CI. The suite asserts structure, text, geometry and axe instead.
-- **Retries only in CI** (2). Locally a flaky test should fail loudly. Trace and screenshot are kept on failure; `workers: 2` keeps a small machine safe.
+- **Retries only in CI** (2). Locally a flaky test should fail loudly. Trace and screenshot are kept on failure; CI uses one worker per core, a local run half of them.
 - **axe runs with reduced motion.** The app's GSAP reveals fade content in; axe sampling a half-faded element reports false contrast failures. The app honours `prefers-reduced-motion`, so the final state is what is scanned.
 - **Decoupled from the build.** The suite serves the built `out/` folder, or tests any deployed copy with `BASE_URL`. See [docs/test-strategy.md](docs/test-strategy.md) for scope and risks.
 
 ## Run it
 
-Prerequisites: Node 20.19+, a built Neblina (clone [smb-sites](https://github.com/MrMeowdyRowdy/smb-sites) next to this repo and run `npm ci && npm run build -w apps/restaurant` in it).
+Prerequisites: Node 22.13+, a built Neblina (clone [smb-sites](https://github.com/MrMeowdyRowdy/smb-sites) next to this repo and run `npm ci && npm run build -w apps/restaurant` in it).
 
 ```bash
 npm ci
@@ -53,13 +53,13 @@ npx playwright show-report
 
 ## CI
 
-`.github/workflows/playwright.yml` runs on push and pull request to `main`, nightly at 06:00 UTC, and on manual dispatch (with an optional `base_url`). It checks out this repo and `smb-sites`, builds the restaurant app, type-checks, installs Chromium and WebKit with system dependencies, runs the suite, uploads the HTML report as an artifact (traces and screenshots of failures too) and, on `main`, publishes the report to GitHub Pages.
+`.github/workflows/playwright.yml` runs on push and pull request to `main`, nightly at 06:00 UTC, and on manual dispatch (with an optional `base_url`). It type-checks the suite and builds the site once, then runs the three browser profiles side by side, split over seven runners, in the official Playwright image, so no browser or system library is installed during a run. The results are merged into one HTML report (traces and screenshots of failures included), kept 14 days and, on `main`, published to GitHub Pages. To test an unmerged change of the site, dispatch it with `site_ref`.
 
 ## Findings
 
 Four things the suite found or had to work around in Neblina; details in [docs/findings.md](docs/findings.md).
 
 1. The build bakes `http://localhost:3000` into canonical, hreflang, sitemap and robots unless `NEXT_PUBLIC_SITE_URL` is set; a test guards the deployed site.
-2. The order bar says "1 productos" / "1 items" (`test.fixme`).
+2. The order bar said "1 productos" / "1 items" (fixed in the app).
 3. On phones, decorative category lettering fails axe contrast (1.2:1); the app's own axe run is desktop only.
 4. The tall home page re-lays out while loading; a click on its footer language link right after `load` can miss in WebKit.
