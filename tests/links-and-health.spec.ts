@@ -32,20 +32,24 @@ test.describe('layout', () => {
 
 test.describe('links', () => {
   test('every internal link resolves and every #fragment has a target @regression', async ({ page, request, baseURL }) => {
-    test.slow(); // visits all 8 pages and every fragment target; WebKit on CI runners needs >30 s
     const origin = new URL(baseURL!).origin;
     const checked = new Map<string, number>();
+    const ids = new Map<string, string[]>(); // every id on a page, read in the same visit as its links
     const fragments: { from: string; target: string; hash: string }[] = [];
     const external: { from: string; rel: string | null; target: string | null; href: string }[] = [];
+    const readIds = async (p: string) => ids.set(p, await page.locator('[id]').evaluateAll((els) => els.map((e) => e.id)));
 
     for (const p of allPaths) {
       await page.goto(p);
-      for (const a of await page.locator('a[href]').all()) {
-        const href = (await a.getAttribute('href'))!;
+      await readIds(p);
+      const links = await page.locator('a[href]').evaluateAll((els) =>
+        els.map((a) => ({ href: a.getAttribute('href')!, rel: a.getAttribute('rel'), target: a.getAttribute('target') })),
+      );
+      for (const { href, rel, target } of links) {
         if (/^(mailto|tel):/.test(href)) continue;
         const url = new URL(href, origin + p);
         if (url.origin !== origin) {
-          external.push({ from: p, href, rel: await a.getAttribute('rel'), target: await a.getAttribute('target') });
+          external.push({ from: p, href, rel, target });
           continue;
         }
         if (url.hash) fragments.push({ from: p, target: url.pathname, hash: url.hash.slice(1) });
@@ -56,9 +60,13 @@ test.describe('links', () => {
     expect([...checked].filter(([, s]) => s !== 200), 'internal links that do not return 200').toEqual([]);
     expect(checked.size).toBeGreaterThanOrEqual(allPaths.length);
 
+    expect(fragments.length).toBeGreaterThan(0);
     for (const f of fragments) {
-      await page.goto(f.target);
-      await expect(page.locator(`[id="${f.hash}"]`), `${f.from} -> ${f.target}#${f.hash}`).toHaveCount(1);
+      if (!ids.has(f.target)) {
+        await page.goto(f.target);
+        await readIds(f.target);
+      }
+      expect(ids.get(f.target)!.filter((id) => id === f.hash), `${f.from} -> ${f.target}#${f.hash}`).toHaveLength(1);
     }
 
     // Links that leave the site must open in a new tab without handing it window.opener.
