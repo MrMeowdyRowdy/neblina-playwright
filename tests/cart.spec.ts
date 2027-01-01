@@ -64,6 +64,7 @@ test.describe('cart basics', () => {
     // click waits for it to stop (about 1.5 s in WebKit), which pushed these ~46 clicks past the timeout on slow CI
     // nights. The other cart tests keep motion on, so clicking moving dishes stays covered.
     await page.emulateMedia({ reducedMotion: 'reduce' });
+    test.slow(); // about 20 s in WebKit on a CI runner; slow nights need the headroom
     const m = new MenuPage(page);
     await m.goto();
     let expected = 0;
