@@ -53,7 +53,7 @@ npx playwright show-report
 
 ## CI
 
-`.github/workflows/playwright.yml` runs on push and pull request to `main`, nightly at 06:00 UTC, and on manual dispatch (with an optional `base_url`). It type-checks the suite and builds the site once, then runs the three browser profiles side by side, each on its own runner in the official Playwright image, so no browser or system library is installed during a run. The three results are merged into one HTML report (traces and screenshots of failures included), kept 14 days and, on `main`, published to GitHub Pages. To test an unmerged change of the site, dispatch it with `site_ref`.
+`.github/workflows/playwright.yml` runs on push and pull request to `main`, nightly at 06:00 UTC, and on manual dispatch (with an optional `base_url`). It type-checks the suite and builds the site once, then runs the three browser profiles side by side, split over seven runners, in the official Playwright image, so no browser or system library is installed during a run. The results are merged into one HTML report (traces and screenshots of failures included), kept 14 days and, on `main`, published to GitHub Pages. To test an unmerged change of the site, dispatch it with `site_ref`.
 
 ## Findings
 
