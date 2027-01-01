@@ -11,7 +11,7 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0, // retries only in CI: locally a flaky test should fail loudly
-  workers: process.env.CI ? '100%' : 4, // one per core on the 4-core CI runner, where each browser profile has a machine to itself
+  workers: process.env.CI ? '100%' : '50%', // CI gives each part of the suite a machine to itself; locally, leave half the cores free
   reporter: process.env.CI ? [['list'], ['blob']] : [['list'], ['html', { open: 'never' }]], // CI merges the three blobs into one report
   use: {
     baseURL,
@@ -27,8 +27,10 @@ export default defineConfig({
     ? undefined
     : {
         command: `npx serve "${appDir}/out" -l ${PORT} --no-clipboard`,
-        url: `http://localhost:${PORT}`,
-        reuseExistingServer: !process.env.CI,
-        timeout: 30_000,
+        // Not `url`: Playwright probes it before starting the server, and under WSL's mirrored networking a closed loopback
+        // port never refuses, so every local run lost over two minutes. If the port is taken, `serve` moves to another one; waiting
+        // for this exact port makes that fail instead of testing whatever else is running there.
+        wait: { stdout: new RegExp(`localhost:${PORT}`) },
+        timeout: 15_000,
       },
 });

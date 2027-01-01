@@ -29,7 +29,7 @@ Defects the suite found in the app, fixed and open, are in [docs/findings.md](do
 - **Deeper than the app's own smoke tests.** Neblina ships 22 end-to-end checks of its own; this suite does not repeat them but goes into the cart arithmetic, the message format, time logic, edge data and mobile.
 - **Three profiles, WebKit included.** Mobile layouts and Safari are where static sites break; the same specs run on all three.
 - **No pixel snapshots.** Screenshot baselines depend on OS and font rendering and flake between a laptop and CI. The suite asserts structure, text, geometry and axe instead.
-- **Retries only in CI** (2). Locally a flaky test should fail loudly. Trace and screenshot are kept on failure; CI uses one worker per core, a local run uses 4.
+- **Retries only in CI** (2). Locally a flaky test should fail loudly. Trace and screenshot are kept on failure; CI uses one worker per core, a local run half of them.
 - **axe runs with reduced motion.** The app's GSAP reveals fade content in; axe sampling a half-faded element reports false contrast failures. The app honours `prefers-reduced-motion`, so the final state is what is scanned.
 - **Decoupled from the build.** The suite serves the built `out/` folder, or tests any deployed copy with `BASE_URL`. See [docs/test-strategy.md](docs/test-strategy.md) for scope and risks.
 
