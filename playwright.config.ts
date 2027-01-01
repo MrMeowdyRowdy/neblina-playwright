@@ -11,8 +11,8 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0, // retries only in CI: locally a flaky test should fail loudly
-  workers: 2, // matches the 2-core CI runner and keeps local memory use modest
-  reporter: [['list'], ['html', { open: 'never' }]],
+  workers: process.env.CI ? '100%' : 4, // one per core on the 4-core CI runner, where each browser profile has a machine to itself
+  reporter: process.env.CI ? [['list'], ['blob']] : [['list'], ['html', { open: 'never' }]], // CI merges the three blobs into one report
   use: {
     baseURL,
     trace: 'retain-on-failure',
